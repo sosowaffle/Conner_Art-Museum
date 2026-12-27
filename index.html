@@ -296,6 +296,24 @@
     .comic-stage.fit-whole img{width:auto;max-width:100%;height:auto;max-height:calc(72vh - 56px);object-fit:contain}
     .comic-stage-shell:fullscreen .comic-stage.fit-whole img,.comic-stage-shell.comic-fullscreen-fallback .comic-stage.fit-whole img{max-height:calc(100dvh - 150px)}
     .comic-stage:focus{outline:2px solid var(--gold);outline-offset:2px}
+
+    /* Personal favorites folders */
+    .folder-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;margin-top:16px}
+    .folder-sidebar{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:7px;align-self:start}
+    .folder-link{display:flex;justify-content:space-between;gap:8px;text-align:left;border:1px solid transparent;background:transparent;color:var(--ink);border-radius:9px;padding:11px;cursor:pointer}
+    .folder-link.active,.folder-link:hover{border-color:var(--gold);background:var(--panel2)}
+    .folder-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    .folder-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+    .folder-bar input{min-width:185px;max-width:350px;flex:1}
+    .folder-action{border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--ink);padding:9px 12px;cursor:pointer}
+    .folder-action:hover{border-color:var(--gold)}
+    .folder-wrap{min-width:0}
+    .folder-item{min-width:0}
+    .folder-mover{display:flex;align-items:center;gap:8px;padding:9px 10px;background:var(--panel);border:1px solid var(--line);border-radius:0 0 10px 10px}
+    .folder-mover label{font-size:12px;color:var(--sub);white-space:nowrap}
+    .folder-mover select{min-width:0;flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px}
+    .folder-help{color:var(--sub);font-size:12px;margin:4px 0}
+    @media(max-width:780px){.folder-layout{grid-template-columns:1fr}.folder-sidebar{flex-direction:row;overflow:auto}.folder-link{flex:none}}
 </style>
 </head>
 <body>
@@ -473,7 +491,28 @@
         </div>
         <span class="pill" id="favorites-count">0개 저장</span>
       </div>
-      <div id="favorites-grid" class="archive-grid"></div>
+
+      <div class="folder-bar">
+        <input id="new-folder-name" type="text" maxlength="32" placeholder="새 폴더 이름 (예: 만화, 좋아하는 그림)" aria-label="새 폴더 이름">
+        <button class="folder-action" id="folder-create" type="button">＋ 폴더 추가</button>
+        <button class="folder-action" id="folder-export" type="button">보관함 백업</button>
+        <button class="folder-action" id="folder-import" type="button">보관함 복원</button>
+        <input id="folder-import-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p class="folder-help" id="folder-status" role="status">폴더와 저장한 작품은 현재 브라우저에 보관돼요. 다른 기기로 옮기려면 백업·복원 기능을 이용해 주세요.</p>
+      <div class="folder-layout">
+        <nav id="folder-sidebar" class="folder-sidebar" aria-label="보관함 폴더"></nav>
+        <div class="folder-wrap">
+          <div class="folder-head">
+            <strong id="folder-current-title">전체 저장 작품</strong>
+            <div class="buttons">
+              <button id="folder-rename" type="button" class="folder-action" hidden>이름 변경</button>
+              <button id="folder-delete" type="button" class="folder-action" hidden>폴더 삭제</button>
+            </div>
+          </div>
+          <div id="favorites-grid" class="archive-grid"></div>
+        </div>
+      </div>
     </section>
 
     <section id="archive">
@@ -605,11 +644,13 @@
 <script>
 (() => {
   'use strict';
-  const REPO='sosowaffle/Corner_Art_Museum';
+  const REPO='sosowaffle/Conner_Art_Museum';
   const RAW=`https://raw.githubusercontent.com/${REPO}/main/`;
   const LS_KEY='cornerMuseumLocalTitleEdits';
   const LS_CHAR_KEY='cornerMuseumLocalCharacterTags';
   const LS_FAV_KEY='cornerMuseumFavorites';
+  const LS_FOLDERS_KEY='cornerMuseumPersonalFoldersV1';
+  const LS_ASSIGNED_KEY='cornerMuseumPersonalFolderAssignmentsV1';
   const HALLS=[
     ['corner-art','코너의 미술관'],
     ['corner-war','코너의 전쟁기념관'],
@@ -617,7 +658,8 @@
     ['to-sosowaffle','to-소소와플'],
     ['to-corner','to-심심한코너'],
     ['to-gangsi','to-강시'],
-    ['corner-comics','코너의 만화']
+    ['corner-comics','코너의 만화'],
+    ['new-hall-1576708109500555477','코너_어른의 계단']
   ];
   const CHARS=[
     {id:'corner',name:'심심한 코너',symbol:'🖤',uid:'397722270891769858'},
@@ -650,6 +692,7 @@
     if(choice.startsWith('name:'))return author(a)===decodeURIComponent(choice.slice(5));
     return author(a)===choice;
   };
+  let folders=[], folderAssignments={}, activeFolder='all';
   let artworks=[], wallArtworks=[], tags={}, overrides={}, localEdits={}, localTags={}, current=[], viewerList=[], viewerIndex=0, visibleCount=12, wallVisibleCount=28, wallLoading=false, suppressClick=false, favoriteIds=[], selectedArtistRoom='uid:397722270891769858', selectedComicId='', specialArtworks=[];
 
   function loadLocalEdits(){try{return JSON.parse(localStorage.getItem(LS_KEY)||'{}')}catch(_){return {}}}
@@ -671,7 +714,7 @@
   function favoriteArtworks(){return artworks.filter(a=>isFavorite(a.id))}
   function toggleFavorite(id){
     id=String(id);
-    if(isFavorite(id)) favoriteIds=favoriteIds.filter(v=>v!==id);
+    if(isFavorite(id)){ favoriteIds=favoriteIds.filter(v=>v!==id); delete folderAssignments[id]; saveFolders(); }
     else favoriteIds=[id,...favoriteIds.filter(v=>v!==id)];
     saveFavorites();
     renderFavorites();
@@ -868,10 +911,94 @@
     $('artist-room-meta').innerHTML=`<div class="eyebrow">PERSONAL EXHIBITION</div><div class="artist-room-head">${profile}<div><b>${esc(chosenName)}</b><div class="sub">직접 업로드한 작품만 모아보는 전시실</div></div></div><div class="mini-stats"><div class="mini-stat"><strong>${list.length}</strong><span>총 업로드 작품</span></div><div class="mini-stat"><strong>${list.filter(isVideo).length}</strong><span>영상 작품</span></div><div class="mini-stat"><strong>${halls.length}</strong><span>참여 전시관</span></div>${appearance}</div><div class="buttons"><button type="button" class="btn primary" data-room-filter="${esc(selectedArtistRoom)}">전체 작품 필터로 보기</button></div><div class="fav-note">최신 작품 최대 12개를 표시합니다. 전체 목록은 위 버튼으로 볼 수 있어요.</div>`;
     $('artist-room-grid').innerHTML=list.length?list.slice(0,12).map(archiveCard).join(''):'<div class="empty">이 작가가 직접 업로드한 작품이 아직 없습니다.</div>';
   }
+
+  function readFolders(){
+    try{const v=JSON.parse(localStorage.getItem(LS_FOLDERS_KEY)||'[]');return Array.isArray(v)?v.filter(f=>f&&typeof f.id==='string'&&typeof f.name==='string').slice(0,80).map(f=>({id:f.id,name:f.name.slice(0,32)})):[];}catch(_){return []}
+  }
+  function readAssignments(){
+    try{const v=JSON.parse(localStorage.getItem(LS_ASSIGNED_KEY)||'{}');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(_){return {}}
+  }
+  function saveFolders(){
+    try{localStorage.setItem(LS_FOLDERS_KEY,JSON.stringify(folders));localStorage.setItem(LS_ASSIGNED_KEY,JSON.stringify(folderAssignments));return true}
+    catch(e){const node=$('folder-status');if(node)node.textContent='브라우저 저장 공간에 접근할 수 없습니다.';return false}
+  }
+  function folderFor(id){
+    const f=folderAssignments[String(id)];
+    return folders.some(x=>x.id===f)?f:'none';
+  }
+  function folderWorks(){
+    return favoriteArtworks().filter(a=>activeFolder==='all'||folderFor(a.id)===activeFolder);
+  }
+  function folderName(id){
+    return id==='all'?'전체 저장 작품':id==='none'?'미분류':folders.find(f=>f.id===id)?.name||'미분류';
+  }
+  function createFolder(){
+    const field=$('new-folder-name'),name=field.value.trim().replace(/\\s+/g,' ');
+    if(!name){$('folder-status').textContent='폴더 이름을 입력해 주세요.';return}
+    if(folders.some(f=>f.name.toLowerCase()===name.toLowerCase())){$('folder-status').textContent='같은 이름의 폴더가 있어요.';return}
+    if(folders.length>=80){$('folder-status').textContent='폴더는 80개까지만 만들 수 있어요.';return}
+    const id='folder_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
+    folders.push({id,name});activeFolder=id;field.value='';saveFolders();renderFavorites();
+    $('folder-status').textContent='폴더를 만들었어요. 아래 작품의 이동 메뉴로 정리해 보세요.';
+  }
+  function renameFolder(){
+    const item=folders.find(f=>f.id===activeFolder);if(!item)return;
+    const raw=prompt('새 폴더 이름',item.name);if(raw===null)return;
+    const name=raw.trim().slice(0,32);
+    if(!name||folders.some(f=>f.id!==item.id&&f.name.toLowerCase()===name.toLowerCase())){alert('사용할 수 없는 이름이에요.');return}
+    item.name=name;saveFolders();renderFavorites();
+  }
+  function deleteFolder(){
+    const item=folders.find(f=>f.id===activeFolder);if(!item)return;
+    if(!confirm('‘'+item.name+'’ 폴더를 삭제할까요? 작품은 보관함에 남고 미분류로 이동해요.'))return;
+    folders=folders.filter(f=>f.id!==item.id);
+    Object.keys(folderAssignments).forEach(id=>{if(folderAssignments[id]===item.id)delete folderAssignments[id]});
+    activeFolder='none';saveFolders();renderFavorites();
+  }
+  function moveFavorite(id,to){
+    if(!isFavorite(id))return;
+    if(to==='none')delete folderAssignments[id];
+    else if(folders.some(f=>f.id===to))folderAssignments[id]=to;
+    saveFolders();renderFavorites();
+  }
   function renderFavorites(){
     const list=favoriteArtworks();
-    $('favorites-count').textContent=`${list.length}개 저장`;
-    $('favorites-grid').innerHTML=list.length ? list.map(archiveCard).join('') : '<div class="empty">아직 담아 둔 작품이 없습니다. 카드 오른쪽 위의 ♡ 버튼으로 보관함에 추가해 보세요.</div>';
+    $('favorites-count').textContent=list.length+'개 저장';
+    if(!['all','none',...folders.map(f=>f.id)].includes(activeFolder))activeFolder='all';
+    const entries=[{id:'all',name:'전체 저장 작품'},{id:'none',name:'미분류'},...folders];
+    $('folder-sidebar').innerHTML=entries.map(f=>{
+      const count=list.filter(a=>f.id==='all'||folderFor(a.id)===f.id).length;
+      return '<button type="button" class="folder-link '+(activeFolder===f.id?'active':'')+'" data-folder="'+esc(f.id)+'"><span>'+(f.id==='all'?'♡ ':f.id==='none'?'▤ ':'📁 ')+esc(f.name)+'</span><small>'+count+'개</small></button>';
+    }).join('');
+    const items=folderWorks();
+    $('folder-current-title').textContent=folderName(activeFolder)+' · '+items.length+'개';
+    $('folder-rename').hidden=activeFolder==='all'||activeFolder==='none';
+    $('folder-delete').hidden=activeFolder==='all'||activeFolder==='none';
+    $('favorites-grid').innerHTML=items.length?items.map(a=>{
+      const menu='<div class="folder-mover"><label>폴더 이동</label><select data-folder-move="'+esc(a.id)+'"><option value="none" '+(folderFor(a.id)==='none'?'selected':'')+'>미분류</option>'+folders.map(f=>'<option value="'+esc(f.id)+'" '+(folderFor(a.id)===f.id?'selected':'')+'>'+esc(f.name)+'</option>').join('')+'</select></div>';
+      return '<div class="folder-item">'+archiveCard(a)+menu+'</div>';
+    }).join(''):'<div class="empty">이 폴더에는 작품이 없어요. 작품에서 ♡를 누른 뒤 이 폴더로 이동해 보세요.</div>';
+  }
+  function exportFolders(){
+    const payload={version:1,favorites:favoriteIds,folders,assignments:folderAssignments};
+    const obj=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=obj;a.download='conner-museum-bookmarks.json';document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(obj),30000);
+  }
+  async function importFolders(file){
+    if(!file)return;
+    try{
+      if(file.size>2000000)throw Error('파일이 너무 큽니다.');
+      const data=JSON.parse(await file.text());
+      if(!Array.isArray(data.favorites)||!Array.isArray(data.folders)||!data.assignments||typeof data.assignments!=='object')throw Error('올바른 백업 파일이 아니에요.');
+      if(!confirm('현재 보관함을 백업 내용으로 교체할까요?'))return;
+      favoriteIds=[...new Set(data.favorites.map(String))].slice(0,20000);
+      folders=data.folders.filter(f=>f&&typeof f.id==='string'&&typeof f.name==='string').slice(0,80).map(f=>({id:f.id.slice(0,80),name:f.name.slice(0,32)}));
+      const ids=new Set(folders.map(f=>f.id));folderAssignments={};
+      favoriteIds.forEach(id=>{if(typeof data.assignments[id]==='string'&&ids.has(data.assignments[id]))folderAssignments[id]=data.assignments[id]});
+      activeFolder='all';saveFavorites();saveFolders();renderFavorites();renderArchive(false);renderArtistRoom();renderSpecialExhibition();updateWallSelection();
+      $('folder-status').textContent='보관함을 복원했어요.';
+    }catch(e){$('folder-status').textContent='복원 실패: '+e.message}
   }
 
   async function getJson(paths,required=false){
@@ -1388,6 +1515,15 @@
   }
 
   function bindUI(){
+    $('folder-create').addEventListener('click',createFolder);
+    $('new-folder-name').addEventListener('keydown',e=>{if(e.key==='Enter')createFolder()});
+    $('folder-sidebar').addEventListener('click',e=>{const b=e.target.closest('[data-folder]');if(b){activeFolder=b.dataset.folder;renderFavorites()}});
+    $('favorites-grid').addEventListener('change',e=>{const menu=e.target.closest('[data-folder-move]');if(menu)moveFavorite(menu.dataset.folderMove,menu.value)});
+    $('folder-rename').addEventListener('click',renameFolder);
+    $('folder-delete').addEventListener('click',deleteFolder);
+    $('folder-export').addEventListener('click',exportFolders);
+    $('folder-import').addEventListener('click',()=>$('folder-import-file').click());
+    $('folder-import-file').addEventListener('change',async e=>{await importFolders(e.target.files[0]);e.target.value=''});
     const wallEl=$('wall-track');
     document.addEventListener('click',e=>{
       const fav=e.target.closest('[data-fav]');
@@ -1515,6 +1651,7 @@
   async function boot(){
     localEdits=loadLocalEdits();
     favoriteIds=loadFavorites();
+    folders=readFolders();folderAssignments=readAssignments();
     try{localTags=JSON.parse(localStorage.getItem(LS_CHAR_KEY)||'{}')}catch(_){localTags={}}
     const ts=Date.now();
     try{
