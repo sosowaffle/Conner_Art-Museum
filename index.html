@@ -536,8 +536,8 @@
           <option value="video">비디오</option>
         </select>
         <select id="sort-filter">
-          <option value="latest">최신순</option>
-          <option value="oldest">오래된순</option>
+          <option value="latest">디스코드 업로드 최신순</option>
+          <option value="oldest">디스코드 업로드 오래된순</option>
           <option value="title">제목순</option>
           <option value="random">무작위</option>
         </select>
@@ -673,6 +673,9 @@
   const isVideo=a=>{const p=String(a.mediaType||a.type||a.mimeType||a.media||a.image||'').toLowerCase();return p.includes('video')||/\.(mp4|webm|mov|m4v)$/i.test(p)};
   const posterPath=v=>typeof v==='string'&&v.trim()?v.trim():'';
   const fmtDate=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString('ko-KR'):'날짜 없음'};
+  // Discord message timestamp, never the GitHub sync/import timestamp.
+  const discordUploadTime=a=>{const n=Date.parse(a.createdAt||a.timestamp||'');return Number.isFinite(n)?n:0;};
+  const byDiscordNewest=(a,b)=>discordUploadTime(b)-discordUploadTime(a)||String(b.id||'').localeCompare(String(a.id||''));
   const nameHall=id=>(HALLS.find(v=>v[0]===id)||[])[1]||id||'전시관 미지정';
   const prettyChar=id=>(CHARS.find(v=>v.id===id)?.name)||'미분류';
   const author=a=>a.uploaderName||a.authorName||a.author||a.username||'작성자 미상';
@@ -1193,8 +1196,8 @@
       }
       return true;
     });
-    if(sort==='latest') arr.sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
-    if(sort==='oldest') arr.sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+    if(sort==='latest') arr.sort(byDiscordNewest);
+    if(sort==='oldest') arr.sort((a,b)=>byDiscordNewest(b,a));
     if(sort==='title') arr.sort((a,b)=>displayTitle(a).localeCompare(displayTitle(b),'ko'));
     if(sort==='random') arr=[...arr].sort(()=>Math.random()-.5);
     return arr;
@@ -1663,7 +1666,7 @@
       tags=(tagData && typeof tagData==='object')?tagData:{};
       overrides=(overrideData && typeof overrideData==='object')?overrideData:{};
       artworks=(Array.isArray(data.artworks)?data.artworks:[]).filter(a=>a && mediaPath(a.media||a.image));
-      artworks.sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+      artworks.sort(byDiscordNewest);
       initStaticUI(); updateWallFilterChoices(); renderSpecialExhibition(); renderComicReader(true); renderArtistRoom(); renderFavorites(); renderArchive(); bindUI(); initializeAutoTour();
       $('diag-mini').textContent=`작품 ${artworks.length}개 로드 완료`;
       $('diag-text').textContent=`작품 ${artworks.length}개, 비디오 ${artworks.filter(isVideo).length}개, 캐릭터 태그 ${Object.keys(tags).length}개, 서버 제목 수정 ${Object.keys(overrides).length}건, 로컬 제목 수정 ${Object.keys(localEdits).length}건을 불러왔습니다.`;
