@@ -97,6 +97,23 @@ def get_messages(channel_id, token, cursor):
     return sorted(messages, key=lambda m: int(m['id']))
 
 
+def get_older_messages(channel_id, token, before):
+    """Retrieve one older page for incremental historical backfill.
+
+    The normal recent-message cursor is NOT changed by this scan. GitHub
+    Actions can resume at the next older page during the following run.
+    """
+    uri = f'{API}/channels/{channel_id}/messages?limit=100&before={before}'
+    raw, _, _ = request(uri, token=token)
+    batch = json.loads(raw)
+    if not isinstance(batch, list):
+        raise RuntimeError(f'Unexpected historical API response in channel {channel_id}')
+    # A short page indicates the beginning of the channel history.
+    more = len(batch) == 100
+    next_before = str(batch[-1]['id']) if batch else ''
+    return sorted(batch, key=lambda m: int(m['id'])), next_before, more
+
+
 def get_channel_info(channel_id, token):
     raw, _, _ = request(f'{API}/channels/{channel_id}', token=token)
     return json.loads(raw)
@@ -214,6 +231,8 @@ def main():
     inspected_messages = 0
     found_attachments = 0
     unsupported_files = 0
+    backfill_channel = '1576708109500555477'
+    historical = state.setdefault('historicalBackfill', {})
     for channel_id, config in channels.items():
         if isinstance(config, str):
             config = {'name': config, 'category': 'other'}
@@ -233,8 +252,28 @@ def main():
             sources = [(channel_id, '')]
         for source_id, thread_title in sources:
             cursor = state.get('cursors', {}).get(source_id)
-            messages = get_messages(source_id, token, cursor)
-            print(f'Channel {channel_id} / source {source_id}: {len(messages)} new messages')
+            recent_messages = get_messages(source_id, token, cursor)
+            older_messages = []
+            backfill_cursor = None
+            backfill_has_more = False
+            # Backfill the pre-existing history of the newly added eighth hall.
+            # Each run scans up to 100 older messages without resetting the
+            # normal cursor or touching other channels' histories.
+            if channel_id == backfill_channel and source_id == channel_id:
+                status = historical.get(source_id)
+                if status != 'complete':
+                    if isinstance(status, str) and status.isdigit():
+                        start_before = status
+                    else:
+                        # Capture the newest known message ID from the existing
+                        # cursor; previously imported works stay in place.
+                        start_before = cursor
+                    if start_before:
+                        older_messages, backfill_cursor, backfill_has_more = get_older_messages(
+                            source_id, token, start_before)
+                        print(f'Historical backfill {channel_id}: {len(older_messages)} older messages, more={backfill_has_more}')
+            messages = sorted(recent_messages + older_messages, key=lambda m: int(m['id']))
+            print(f'Channel {channel_id} / source {source_id}: {len(recent_messages)} new messages, {len(older_messages)} historical messages')
             inspected_messages += len(messages)
             for msg in messages:
                 if msg.get('author', {}).get('bot'):
@@ -286,8 +325,11 @@ def main():
                     })
                     new_count += 1
                     known.add(item_id)
-            if messages:
-                state.setdefault('cursors', {})[source_id] = str(max(int(m['id']) for m in messages))
+            if recent_messages:
+                state.setdefault('cursors', {})[source_id] = str(max(int(m['id']) for m in recent_messages))
+            if channel_id == backfill_channel and source_id == channel_id and (older_messages or (cursor and historical.get(source_id) != 'complete')):
+                historical[source_id] = backfill_cursor if backfill_has_more else 'complete'
+                print(f'Historical backfill state {source_id}: {historical[source_id]}')
     artworks.sort(key=lambda a: a.get('createdAt') or '', reverse=True)
     # No-op runs do not create commits or update displayed timestamp.
     if new_count or corrected or gallery.get('demo'):
