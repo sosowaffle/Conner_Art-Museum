@@ -22,7 +22,7 @@
   },
   "deletionAudit": {
     "missingConfirmations": {},
-    "offset": 425
+    "offset": 485
   },
   "historicalBackfill": {
     "1576708109500555477": "complete"
